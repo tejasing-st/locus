@@ -1,0 +1,32 @@
+name: Ranking quality
+
+# Runs the real embedding model: the end-to-end model tests plus the labelled
+# query set in eval/. Fails if MRR@10 / Hit@1 / Hit@5 drop below eval/baseline.json.
+on:
+  push:
+    branches: [main]
+    paths: ["src/locus/**", "eval/**", "pyproject.toml", ".github/workflows/ranking.yml"]
+  pull_request:
+    paths: ["src/locus/**", "eval/**", "pyproject.toml", ".github/workflows/ranking.yml"]
+  schedule:
+    - cron: "17 6 * * 1"   # weekly, Monday 06:17 UTC
+  workflow_dispatch:
+
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/locus
+          key: locus-models-${{ hashFiles('eval/queries.json') }}-v1
+          restore-keys: locus-models-
+      - run: pip install -e '.[dev]'
+      - run: pytest -q
+        env:
+          LOCUS_MODEL_TESTS: "1"
+      - run: python eval/run.py -v

@@ -1,0 +1,213 @@
+{
+  "corpus": {
+    "package": "rich",
+    "version": "15.0.0"
+  },
+  "note": "Labels are 'path::qualname' inside the rich package, chosen by reading rich's source for what a person asking the question would accept; not by what locus happens to return.",
+  "queries": [
+    {
+      "q": "detect if running in jupyter notebook",
+      "relevant": [
+        "console.py::_is_jupyter"
+      ]
+    },
+    {
+      "q": "estimated time remaining for a progress task",
+      "relevant": [
+        "progress.py::Task.time_remaining",
+        "progress.py::TimeRemainingColumn",
+        "progress.py::TimeRemainingColumn.render"
+      ]
+    },
+    {
+      "q": "convert text containing ANSI escape codes into styled text",
+      "relevant": [
+        "ansi.py::AnsiDecoder",
+        "ansi.py::AnsiDecoder.decode",
+        "ansi.py::AnsiDecoder.decode_line",
+        "text.py::Text.from_ansi"
+      ]
+    },
+    {
+      "q": "word wrap text to fit a width",
+      "relevant": [
+        "text.py::Text.wrap"
+      ]
+    },
+    {
+      "q": "how many terminal cells a string with wide unicode characters occupies",
+      "relevant": [
+        "cells.py::cell_len",
+        "cells.py::_cell_len"
+      ]
+    },
+    {
+      "q": "syntax highlight source code",
+      "relevant": [
+        "syntax.py::Syntax",
+        "syntax.py::Syntax.highlight"
+      ]
+    },
+    {
+      "q": "render a markdown document in the terminal",
+      "relevant": [
+        "markdown.py::Markdown"
+      ]
+    },
+    {
+      "q": "pretty print a python data structure",
+      "relevant": [
+        "pretty.py::pprint",
+        "pretty.py::pretty_repr",
+        "pretty.py::Pretty"
+      ]
+    },
+    {
+      "q": "show nicer tracebacks for uncaught exceptions",
+      "relevant": [
+        "traceback.py::install"
+      ]
+    },
+    {
+      "q": "ask the user a yes or no question",
+      "relevant": [
+        "prompt.py::Confirm",
+        "prompt.py::Confirm.process_response"
+      ]
+    },
+    {
+      "q": "save console output as an HTML file",
+      "relevant": [
+        "console.py::Console.save_html",
+        "console.py::Console.export_html"
+      ]
+    },
+    {
+      "q": "convert a hex color code to RGB",
+      "relevant": [
+        "color.py::parse_rgb_hex"
+      ]
+    },
+    {
+      "q": "draw a horizontal line with a title",
+      "relevant": [
+        "rule.py::Rule",
+        "console.py::Console.rule"
+      ]
+    },
+    {
+      "q": "update the display in place while work is running",
+      "relevant": [
+        "live.py::Live",
+        "live.py::Live.update",
+        "live.py::Live.refresh"
+      ]
+    },
+    {
+      "q": "escape square brackets so they are not interpreted as markup",
+      "relevant": [
+        "markup.py::escape"
+      ]
+    },
+    {
+      "q": "parse markup tags like [bold] into styled text",
+      "relevant": [
+        "markup.py::render",
+        "text.py::Text.from_markup"
+      ]
+    },
+    {
+      "q": "animated spinner",
+      "relevant": [
+        "spinner.py::Spinner",
+        "status.py::Status",
+        "console.py::Console.status"
+      ]
+    },
+    {
+      "q": "add padding around a renderable",
+      "relevant": [
+        "padding.py::Padding"
+      ]
+    },
+    {
+      "q": "compute column widths for a table",
+      "relevant": [
+        "table.py::Table._calculate_column_widths"
+      ]
+    },
+    {
+      "q": "replace emoji codes like :smile: with emoji characters",
+      "relevant": [
+        "_emoji_replace.py::_emoji_replace",
+        "emoji.py::Emoji.replace"
+      ]
+    },
+    {
+      "q": "log a message with the time and source file location",
+      "relevant": [
+        "console.py::Console.log",
+        "_log_render.py::LogRender.__call__",
+        "logging.py::RichHandler",
+        "logging.py::RichHandler.emit"
+      ]
+    },
+    {
+      "q": "show download speed and bytes transferred",
+      "relevant": [
+        "progress.py::TransferSpeedColumn",
+        "progress.py::DownloadColumn",
+        "progress.py::wrap_file"
+      ]
+    },
+    {
+      "q": "iterate over items and know which one is last",
+      "relevant": [
+        "_loop.py::loop_last"
+      ]
+    },
+    {
+      "q": "divide space between items in proportion to their ratios",
+      "relevant": [
+        "_ratio.py::ratio_distribute",
+        "_ratio.py::ratio_resolve"
+      ]
+    },
+    {
+      "q": "load a color theme from a config file",
+      "relevant": [
+        "theme.py::Theme.from_file"
+      ]
+    },
+    {
+      "q": "split layout into side by side columns",
+      "relevant": [
+        "layout.py::Layout.split_row"
+      ]
+    },
+    {
+      "q": "shorten text that is too long and add an ellipsis",
+      "relevant": [
+        "text.py::Text.truncate"
+      ]
+    },
+    {
+      "q": "Console.print",
+      "relevant": [
+        "console.py::Console.print"
+      ]
+    },
+    {
+      "q": "measure_renderables",
+      "relevant": [
+        "measure.py::measure_renderables"
+      ]
+    },
+    {
+      "q": "TimeRemainingColumn",
+      "relevant": [
+        "progress.py::TimeRemainingColumn"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "model": "jinaai/jina-embeddings-v2-base-code",
+  "queries": 30,
+  "mrr@10": 0.8478,
+  "hit@1": 0.7667,
+  "hit@5": 0.9333
+}
