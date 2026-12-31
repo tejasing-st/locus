@@ -26,3 +26,15 @@ jobs:
           locus index --model hash
           locus search reattempt_charge -n 1 | grep -q "DunningScheduler.reattempt_charge"
           locus calls backoff_seconds
+
+  # Keeps the lower bounds in pyproject.toml honest.
+  minimum-versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - run: pip install -c constraints-min.txt -e '.[dev]'
+      - run: pip list | grep -iE "^(tree-sitter|fastembed|numpy|rich) "
+      - run: pytest -q

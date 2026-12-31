@@ -1,0 +1,31 @@
+name: Latest dependencies
+
+# pyproject.toml caps dependencies at the newest tested minor versions. This job
+# installs the newest releases regardless of the caps, so a breaking upstream
+# release shows up here before anyone raises a cap.
+on:
+  schedule:
+    - cron: "41 6 * * 1"   # weekly, Monday 06:41 UTC
+  workflow_dispatch:
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/locus
+          key: locus-models-${{ hashFiles('eval/queries.json') }}-v1
+          restore-keys: locus-models-
+      - run: pip install -e '.[dev]'
+      - name: Upgrade past the caps
+        run: pip install --upgrade tree-sitter tree-sitter-python fastembed numpy rich
+      - run: pip list | grep -iE "^(tree-sitter|fastembed|numpy|rich|onnxruntime) "
+      - run: pytest -q
+        env:
+          LOCUS_MODEL_TESTS: "1"
+      - run: python eval/run.py -v

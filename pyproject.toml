@@ -9,12 +9,15 @@ description = "Semantic code search for Python repos: tree-sitter symbols + code
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+# Lower bounds are tested in CI (constraints-min.txt). Upper bounds stop at the
+# next untested minor/major: these 0.x packages have broken their APIs between
+# minors before. A weekly CI job tests the newest releases so caps get raised.
 dependencies = [
-    "tree-sitter>=0.23",
-    "tree-sitter-python>=0.23",
-    "numpy>=1.24",
-    "rich>=13",
-    "fastembed>=0.4",
+    "tree-sitter>=0.23,<0.28",
+    "tree-sitter-python>=0.23,<0.26",
+    "fastembed>=0.5,<0.11",
+    "numpy>=1.24,<3",
+    "rich>=13,<16",
 ]
 
 [project.optional-dependencies]
