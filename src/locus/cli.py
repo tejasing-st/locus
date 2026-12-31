@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.syntax import Syntax
 
@@ -20,8 +21,15 @@ from .parser import extract_symbols
 from .search import Hit, search
 from .store import Store, StoredSymbol, find_index, index_path
 
-console = Console()
-err = Console(stderr=True)
+# soft_wrap: never insert hard line breaks, so piped output (grep, less, files)
+# keeps one result per line; terminals still wrap long lines visually.
+console = Console(soft_wrap=True)
+err = Console(stderr=True, soft_wrap=True)
+
+# Everything printed through Rich is parsed as markup, and source code is full
+# of brackets (`list[int]`, docstrings with "[/]"). Escape every value that
+# comes from the repository or the user; only our own styling may be markup.
+_e = escape
 
 
 def _repo_root(path: Path) -> Path:
@@ -41,7 +49,7 @@ def _open_index(path_arg: str | None) -> tuple[Path, Store] | None:
     root = find_index(start)
     if root is None:
         err.print(
-            f"[red]No locus index found at or above {start.resolve()}.[/]\n"
+            f"[red]No locus index found at or above {_e(str(start.resolve()))}.[/]\n"
             "Run [bold]locus index[/] in your repository first."
         )
         return None
@@ -52,14 +60,14 @@ def _open_index(path_arg: str | None) -> tuple[Path, Store] | None:
 def _cmd_index(args: argparse.Namespace) -> int:
     target = Path(args.path)
     if not target.is_dir():
-        err.print(f"[red]{target} is not a directory.[/]")
+        err.print(f"[red]{_e(str(target))} is not a directory.[/]")
         return 2
     root = _repo_root(target)
     store = Store(index_path(root))
     try:
         model = args.model or store.get_meta("model") or DEFAULT_MODEL
         embedder = get_embedder(model)
-        err.print(f"Indexing [bold]{root}[/] with [cyan]{model}[/]")
+        err.print(f"Indexing [bold]{_e(str(root))}[/] with [cyan]{_e(model)}[/]")
         started = time.perf_counter()
         with Progress(
             TextColumn("[progress.description]{task.description}"),
@@ -89,7 +97,7 @@ GRAPH_LIMIT = 8  # neighbours shown per direction
 
 
 def _ref(s: StoredSymbol) -> str:
-    return f"{s.qualname} [cyan]{s.path}:{s.start_line}[/]"
+    return f"{_e(s.qualname)} [cyan]{_e(s.path)}:{s.start_line}[/]"
 
 
 def _ref_json(s: StoredSymbol) -> dict:
@@ -125,12 +133,12 @@ def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: in
                store: Store | None = None) -> None:
     s = h.symbol
     console.print(
-        f"[bold yellow]{rank:>2}.[/] [bold]{s.qualname}[/] [dim]{s.kind}[/]  "
-        f"[cyan]{s.path}:{s.start_line}[/]",
+        f"[bold yellow]{rank:>2}.[/] [bold]{_e(s.qualname)}[/] [dim]{s.kind}[/]  "
+        f"[cyan]{_e(s.path)}:{s.start_line}[/]",
         highlight=False,
     )
     if s.docstring:
-        console.print(f"    [green]{s.docstring.splitlines()[0]}[/]", highlight=False)
+        console.print(f"    [green]{_e(s.docstring.splitlines()[0])}[/]", highlight=False)
     if show_code:
         lines = s.code.splitlines()
         snippet = "\n".join(lines[:code_lines])
@@ -139,11 +147,11 @@ def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: in
         if len(lines) > code_lines:
             console.print(f"    [dim]... {len(lines) - code_lines} more lines[/]")
     else:
-        console.print(f"    [dim]{s.signature}[/]", highlight=False)
+        console.print(f"    [dim]{_e(s.signature)}[/]", highlight=False)
     if explain:
         console.print(
             f"    [magenta]score={h.score:.4f} cos={h.similarity:.3f} "
-            f"({', '.join(h.reasons) or 'no signal'})[/]",
+            f"({_e(', '.join(h.reasons) or 'no signal')})[/]",
             highlight=False,
         )
     if store is not None:
@@ -198,12 +206,12 @@ def _cmd_calls(args: argparse.Namespace) -> int:
     try:
         matches = store.symbols_named([args.symbol])
         if not matches:
-            err.print(f"No symbol named [bold]{args.symbol}[/]. Try `locus search {args.symbol}`.")
+            err.print(f"No symbol named [bold]{_e(args.symbol)}[/]. Try `locus search {_e(args.symbol)}`.")
             return 1
         for i, s in enumerate(matches):
             if i:
                 console.print()
-            console.print(f"[bold]{s.qualname}[/] [dim]{s.kind}[/]  [cyan]{s.path}:{s.start_line}[/]",
+            console.print(f"[bold]{_e(s.qualname)}[/] [dim]{s.kind}[/]  [cyan]{_e(s.path)}:{s.start_line}[/]",
                           highlight=False)
             callers = store.callers(s.id)
             callees, external = store.callees(s.id)
@@ -214,7 +222,7 @@ def _cmd_calls(args: argparse.Namespace) -> int:
             for c in callees:
                 console.print(f"    {_ref(c)}", highlight=False)
             if external and args.all:
-                console.print(f"  [blue]calls outside the index:[/] {', '.join(external)}",
+                console.print(f"  [blue]calls outside the index:[/] {_e(', '.join(external))}",
                               highlight=False)
         if len(matches) > 1:
             console.print(
@@ -233,9 +241,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
     root, store = opened
     try:
         c = store.counts()
-        console.print(f"[bold]Index:[/]   {store.path}")
-        console.print(f"[bold]Repo:[/]    {root}")
-        console.print(f"[bold]Model:[/]   {store.get_meta('model')}")
+        console.print(f"[bold]Index:[/]   {_e(str(store.path))}")
+        console.print(f"[bold]Repo:[/]    {_e(str(root))}")
+        console.print(f"[bold]Model:[/]   {_e(str(store.get_meta('model')))}")
         console.print(f"[bold]Files:[/]   {c['files']}")
         console.print(f"[bold]Symbols:[/] {c['symbols']}")
         console.print(f"[bold]Calls:[/]   {c['calls']}")
@@ -252,8 +260,8 @@ def _cmd_symbols(args: argparse.Namespace) -> int:
         for s in extract_symbols(f.read_bytes(), rel):
             doc = s.docstring.splitlines()[0] if s.docstring else ""
             console.print(
-                f"[cyan]{s.path}:{s.start_line}[/] [bold]{s.qualname}[/] "
-                f"[dim]({s.kind})[/] {doc}",
+                f"[cyan]{_e(s.path)}:{s.start_line}[/] [bold]{_e(s.qualname)}[/] "
+                f"[dim]({s.kind})[/] {_e(doc)}",
                 highlight=False,
             )
     return 0
@@ -309,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
         err.print("[yellow]Interrupted. Finished work is saved; re-run to continue.[/]")
         return 130
     except RuntimeError as exc:
-        err.print(f"[red]{exc}[/]")
+        err.print(f"[red]{_e(str(exc))}[/]")
         return 1
 
 

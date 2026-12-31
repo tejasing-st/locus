@@ -33,3 +33,31 @@ def test_search_without_index_explains_what_to_do(tmp_path, monkeypatch, capsys)
 def test_symbols_command(repo, capsys):
     assert main(["symbols", str(repo)]) == 0
     assert "DunningScheduler.reattempt_charge" in capsys.readouterr().out
+
+
+def test_output_is_not_treated_as_rich_markup(tmp_path, monkeypatch, capsys):
+    """Type hints and docstrings contain [brackets]; they must print verbatim."""
+    repo = tmp_path / "markup"
+    (repo / "[weird]dir").mkdir(parents=True)
+    (repo / "[weird]dir" / "m.py").write_text(
+        "def typed(x: list[int]) -> dict[str, int]:\n"
+        "    '''Return counts as dict[str, int]; close [/bold] and [/] tags.'''\n"
+        "    return helper(x)\n\n"
+        "def helper(x):\n"
+        "    return typed(x)\n"
+    )
+    monkeypatch.chdir(repo)
+    assert main(["index", "--model", "hash"]) == 0
+    capsys.readouterr()
+
+    assert main(["search", "typed", "-n", "1", "--graph", "--explain"]) == 0
+    out = capsys.readouterr().out
+    assert "def typed(x: list[int]) -> dict[str, int]" in out
+    assert "close [/bold] and [/] tags" in out
+    assert "[weird]dir/m.py:1" in out
+
+    assert main(["symbols", "."]) == 0
+    assert "dict[str, int]; close [/bold]" in capsys.readouterr().out
+    assert main(["calls", "typed"]) == 0
+    assert "[weird]dir/m.py" in capsys.readouterr().out
+    assert main(["status"]) == 0
