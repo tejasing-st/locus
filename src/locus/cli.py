@@ -16,7 +16,7 @@ from rich.syntax import Syntax
 
 from . import __version__
 from .embed import DEFAULT_MODEL, get_embedder
-from .indexer import index_repo
+from .indexer import discover_files, index_repo
 from .parser import extract_symbols
 from .search import Hit, search
 from .store import Store, StoredSymbol, find_index, index_path
@@ -253,10 +253,16 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_symbols(args: argparse.Namespace) -> int:
-    root = Path(args.path).resolve()
-    files = [root] if root.is_file() else sorted(root.rglob("*.py"))
-    for f in files:
-        rel = f.name if root.is_file() else f.relative_to(root).as_posix()
+    target = Path(args.path).resolve()
+    if target.is_file():
+        files = [(target, target.name)]
+    elif target.is_dir():
+        # Same file selection as `locus index`: .gitignore respected, venvs skipped.
+        files = [(target / rel, rel) for rel in discover_files(target)]
+    else:
+        err.print(f"[red]{_e(str(target))} does not exist.[/]")
+        return 2
+    for f, rel in files:
         for s in extract_symbols(f.read_bytes(), rel):
             doc = s.docstring.splitlines()[0] if s.docstring else ""
             console.print(

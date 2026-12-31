@@ -31,8 +31,15 @@ def test_search_without_index_explains_what_to_do(tmp_path, monkeypatch, capsys)
 
 
 def test_symbols_command(repo, capsys):
+    (repo / ".venv" / "lib").mkdir(parents=True)
+    (repo / ".venv" / "lib" / "vendored.py").write_text("def vendored(): pass\n")
     assert main(["symbols", str(repo)]) == 0
-    assert "DunningScheduler.reattempt_charge" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "DunningScheduler.reattempt_charge" in out
+    assert "vendored" not in out
+    assert main(["symbols", str(repo / "gateway.py")]) == 0
+    assert "StripeGateway.charge" in capsys.readouterr().out
+    assert main(["symbols", str(repo / "missing")]) == 2
 
 
 def test_output_is_not_treated_as_rich_markup(tmp_path, monkeypatch, capsys):
