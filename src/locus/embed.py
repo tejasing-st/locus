@@ -10,10 +10,11 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 import numpy as np
 
+from .errors import LocusError
 from .parser import Symbol
 from .text import searchable_terms
 
@@ -80,33 +81,68 @@ def _accelerated_providers() -> list[str] | None:
 ACCELERATE_MIN_TEXTS = 64
 
 
+SUPPORTED_MODELS_URL = "https://qdrant.github.io/fastembed/examples/Supported_Models/"
+
+
 class FastEmbedEmbedder:
-    def __init__(self, model: str = DEFAULT_MODEL, batch_size: int = 16):
+    def __init__(self, model: str = DEFAULT_MODEL, batch_size: int = 16,
+                 notify: Callable[[str], None] | None = None):
         self.name = model
         self.batch_size = batch_size
+        self.notify = notify or (lambda _msg: None)
         self._model = None
 
     def _load(self, accelerate: bool = False):
-        if self._model is None:
-            os.environ.setdefault("HF_HUB_VERBOSITY", "error")
-            from fastembed import TextEmbedding
+        if self._model is not None:
+            return self._model
+        os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+        from fastembed import TextEmbedding
 
-            try:  # fastembed logs model compilation at INFO; keep the CLI quiet
-                from loguru import logger
+        try:  # fastembed logs model compilation at INFO; keep the CLI quiet
+            from loguru import logger
 
-                logger.disable("fastembed")
-            except ImportError:  # pragma: no cover
-                pass
+            logger.disable("fastembed")
+        except ImportError:  # pragma: no cover
+            pass
 
-            kwargs = {"model_name": self.name, "cache_dir": str(model_cache_dir())}
-            providers = _accelerated_providers() if accelerate else None
+        supported = {m["model"]: m for m in TextEmbedding.list_supported_models()}
+        if self.name not in supported:
+            raise LocusError(
+                f"Unknown embedding model '{self.name}'. Use one of fastembed's text models "
+                f"({SUPPORTED_MODELS_URL}), e.g. {DEFAULT_MODEL} or BAAI/bge-small-en-v1.5."
+            )
+
+        cache = model_cache_dir()
+        kwargs = {"model_name": self.name, "cache_dir": str(cache)}
+        providers = _accelerated_providers() if accelerate else None
+
+        def build(**extra):
             if providers:
                 try:
-                    self._model = TextEmbedding(**kwargs, providers=providers)
+                    return TextEmbedding(**kwargs, **extra, providers=providers)
                 except Exception:
-                    self._model = None  # fall back to CPU below
-            if self._model is None:
-                self._model = TextEmbedding(**kwargs)
+                    pass  # accelerator unavailable: fall back to CPU
+            return TextEmbedding(**kwargs, **extra)
+
+        try:
+            # Cached models load without touching the network (works offline).
+            self._model = build(local_files_only=True)
+        except Exception:
+            size = supported[self.name].get("size_in_GB")
+            self.notify(
+                f"Downloading model {self.name}"
+                + (f" (~{size * 1000:.0f} MB)" if size else "")
+                + f" to {cache}. This happens once."
+            )
+            try:
+                self._model = build()
+            except Exception as exc:
+                raise LocusError(
+                    f"Could not download the embedding model {self.name}: {exc}\n"
+                    "Check your internet connection (or proxy: HTTPS_PROXY), then retry. "
+                    "Models are fetched from Hugging Face once and cached in "
+                    f"{cache} (set LOCUS_CACHE_DIR to change it)."
+                ) from exc
         return self._model
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:
@@ -154,7 +190,7 @@ class HashingEmbedder:
         return _normalize(self._vec(text)[None, :])[0]
 
 
-def get_embedder(model: str) -> Embedder:
+def get_embedder(model: str, notify: Callable[[str], None] | None = None) -> Embedder:
     if model == HASH_MODEL:
         return HashingEmbedder()
-    return FastEmbedEmbedder(model)
+    return FastEmbedEmbedder(model, notify=notify)

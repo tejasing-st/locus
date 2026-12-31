@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .errors import LocusError
 from .parser import Symbol
 from .text import searchable_terms
 
@@ -74,6 +75,13 @@ def index_path(root: Path) -> Path:
     return root / INDEX_DIR / INDEX_FILE
 
 
+def delete_index(root: Path) -> None:
+    """Remove the index database (and SQLite's WAL side files) under `root`."""
+    db = index_path(root)
+    for f in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+        f.unlink(missing_ok=True)
+
+
 def find_index(start: Path) -> Path | None:
     """Walk up from `start` to the nearest directory that holds an index."""
     start = start.resolve()
@@ -90,10 +98,16 @@ class Store:
         if not gitignore.exists():
             gitignore.write_text("*\n")  # keep the index out of the user's repo
         self.path = db_path
-        self.conn = sqlite3.connect(db_path)
-        self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.execute("PRAGMA journal_mode = WAL")
-        self.conn.executescript(_SCHEMA)
+        try:
+            self.conn = sqlite3.connect(db_path)
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            self.conn.execute("PRAGMA journal_mode = WAL")
+            self.conn.executescript(_SCHEMA)
+        except sqlite3.DatabaseError as exc:
+            raise LocusError(
+                f"The index at {db_path} is unreadable ({exc}). "
+                "Rebuild it with `locus index --rebuild`."
+            ) from exc
         self._check_schema()
 
     def _check_schema(self) -> None:
@@ -102,7 +116,7 @@ class Store:
             self.set_meta("schema_version", SCHEMA_VERSION)
             self.conn.commit()
         elif version != SCHEMA_VERSION:
-            raise RuntimeError(
+            raise LocusError(
                 f"Index at {self.path} uses schema v{version}; this locus needs "
                 f"v{SCHEMA_VERSION}. Rebuild it with `locus index --rebuild`."
             )

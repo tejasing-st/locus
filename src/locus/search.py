@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .embed import Embedder
+from .errors import LocusError
 from .store import StoredSymbol, Store
 from .text import identifiers, query_terms
 
@@ -121,7 +122,7 @@ def search(
     if len(ids):
         qv = embedder.embed_query(query)
         if qv.shape[0] != mat.shape[1]:
-            raise RuntimeError(
+            raise LocusError(
                 "Query embedding size does not match the index. "
                 "Re-index with `locus index --rebuild`."
             )

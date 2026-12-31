@@ -68,3 +68,43 @@ def test_output_is_not_treated_as_rich_markup(tmp_path, monkeypatch, capsys):
     assert main(["calls", "typed"]) == 0
     assert "[weird]dir/m.py" in capsys.readouterr().out
     assert main(["status"]) == 0
+
+
+def test_corrupt_index_gives_advice_and_rebuild_recovers(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    assert main(["index", "--model", "hash"]) == 0
+    (repo / ".locus" / "index.db").write_bytes(b"this is not a sqlite database" * 100)
+    capsys.readouterr()
+
+    assert main(["search", "charge"]) == 1
+    err = capsys.readouterr().err
+    assert "locus index --rebuild" in err and "Traceback" not in err
+
+    assert main(["index", "--model", "hash", "--rebuild"]) == 0
+    assert main(["search", "charge", "-n", "1"]) == 0
+
+
+def test_unknown_model_is_a_clear_error(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    assert main(["index", "--model", "nope/not-a-model"]) == 1
+    err = capsys.readouterr().err
+    assert "Unknown embedding model 'nope/not-a-model'" in err
+
+
+def test_unexpected_errors_are_summarised(repo, monkeypatch, capsys):
+    import locus.cli as cli
+
+    def boom(*_a, **_k):
+        raise ValueError("kaboom")
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(cli, "index_repo", boom)
+    assert main(["index", "--model", "hash"]) == 1
+    err = capsys.readouterr().err
+    assert "ValueError: kaboom" in err and "LOCUS_DEBUG=1" in err
+
+    monkeypatch.setenv("LOCUS_DEBUG", "1")
+    import pytest
+
+    with pytest.raises(ValueError):
+        main(["index", "--model", "hash"])

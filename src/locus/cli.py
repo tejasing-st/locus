@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -19,7 +21,8 @@ from .embed import DEFAULT_MODEL, get_embedder
 from .indexer import discover_files, index_repo
 from .parser import extract_symbols
 from .search import Hit, search
-from .store import Store, StoredSymbol, find_index, index_path
+from .errors import LocusError
+from .store import Store, StoredSymbol, delete_index, find_index, index_path
 
 # soft_wrap: never insert hard line breaks, so piped output (grep, less, files)
 # keeps one result per line; terminals still wrap long lines visually.
@@ -30,6 +33,10 @@ err = Console(stderr=True, soft_wrap=True)
 # of brackets (`list[int]`, docstrings with "[/]"). Escape every value that
 # comes from the repository or the user; only our own styling may be markup.
 _e = escape
+
+
+def _notify(message: str) -> None:
+    err.print(f"[yellow]{_e(message)}[/]")
 
 
 def _repo_root(path: Path) -> Path:
@@ -63,10 +70,12 @@ def _cmd_index(args: argparse.Namespace) -> int:
         err.print(f"[red]{_e(str(target))} is not a directory.[/]")
         return 2
     root = _repo_root(target)
+    if args.rebuild:
+        delete_index(root)  # also recovers from a corrupt index file
     store = Store(index_path(root))
     try:
         model = args.model or store.get_meta("model") or DEFAULT_MODEL
-        embedder = get_embedder(model)
+        embedder = get_embedder(model, notify=_notify)
         err.print(f"Indexing [bold]{_e(str(root))}[/] with [cyan]{_e(model)}[/]")
         started = time.perf_counter()
         with Progress(
@@ -167,7 +176,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
         if store.counts()["symbols"] == 0:
             err.print("[yellow]The index is empty. Run `locus index`.[/]")
             return 1
-        embedder = get_embedder(store.get_meta("model") or DEFAULT_MODEL)
+        embedder = get_embedder(store.get_meta("model") or DEFAULT_MODEL, notify=_notify)
         query = " ".join(args.query)
         hits = search(
             store, embedder, query, k=args.limit,
@@ -322,8 +331,23 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         err.print("[yellow]Interrupted. Finished work is saved; re-run to continue.[/]")
         return 130
-    except RuntimeError as exc:
+    except LocusError as exc:
         err.print(f"[red]{_e(str(exc))}[/]")
+        return 1
+    except sqlite3.DatabaseError as exc:
+        err.print(
+            f"[red]The locus index could not be read or written ({_e(str(exc))}).[/]\n"
+            "Rebuild it with `locus index --rebuild`."
+        )
+        return 1
+    except Exception as exc:
+        if os.environ.get("LOCUS_DEBUG"):
+            raise
+        err.print(
+            f"[red]locus failed: {_e(type(exc).__name__)}: {_e(str(exc))}[/]\n"
+            "Re-run with LOCUS_DEBUG=1 for the full traceback, and please report it at "
+            "https://github.com/tejasing-st/locus/issues"
+        )
         return 1
 
 
