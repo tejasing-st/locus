@@ -18,7 +18,7 @@ from .embed import DEFAULT_MODEL, get_embedder
 from .indexer import index_repo
 from .parser import extract_symbols
 from .search import Hit, search
-from .store import Store, find_index, index_path
+from .store import Store, StoredSymbol, find_index, index_path
 
 console = Console()
 err = Console(stderr=True)
@@ -85,6 +85,30 @@ def _cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+GRAPH_LIMIT = 8  # neighbours shown per direction
+
+
+def _ref(s: StoredSymbol) -> str:
+    return f"{s.qualname} [cyan]{s.path}:{s.start_line}[/]"
+
+
+def _ref_json(s: StoredSymbol) -> dict:
+    return {"qualname": s.qualname, "path": s.path, "line": s.start_line}
+
+
+def _print_graph(store: Store, s: StoredSymbol, indent: str = "    ") -> None:
+    callers = store.callers(s.id)
+    callees, external = store.callees(s.id)
+    for label, items in (("called by", callers), ("calls", callees)):
+        if not items:
+            continue
+        shown = ", ".join(_ref(x) for x in items[:GRAPH_LIMIT])
+        more = f" [dim](+{len(items) - GRAPH_LIMIT} more)[/]" if len(items) > GRAPH_LIMIT else ""
+        console.print(f"{indent}[blue]{label}:[/] {shown}{more}", highlight=False)
+    if not callers and not callees:
+        console.print(f"{indent}[dim]no indexed callers or callees[/]")
+
+
 def _hit_json(rank: int, h: Hit, root: Path) -> dict:
     s = h.symbol
     return {
@@ -97,7 +121,8 @@ def _hit_json(rank: int, h: Hit, root: Path) -> dict:
     }
 
 
-def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: int) -> None:
+def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: int,
+               store: Store | None = None) -> None:
     s = h.symbol
     console.print(
         f"[bold yellow]{rank:>2}.[/] [bold]{s.qualname}[/] [dim]{s.kind}[/]  "
@@ -121,6 +146,8 @@ def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: in
             f"({', '.join(h.reasons) or 'no signal'})[/]",
             highlight=False,
         )
+    if store is not None:
+        _print_graph(store, s)
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
@@ -140,15 +167,60 @@ def _cmd_search(args: argparse.Namespace) -> int:
             path_glob=args.path, include_tests=not args.no_tests,
         )
         if args.json:
-            print(json.dumps([_hit_json(i, h, root) for i, h in enumerate(hits, 1)], indent=2))
+            out = []
+            for i, h in enumerate(hits, 1):
+                item = _hit_json(i, h, root)
+                if args.graph:
+                    callees, _ = store.callees(h.symbol.id)
+                    item["callers"] = [_ref_json(x) for x in store.callers(h.symbol.id)]
+                    item["callees"] = [_ref_json(x) for x in callees]
+                out.append(item)
+            print(json.dumps(out, indent=2))
             return 0
         if not hits:
             err.print("No matches.")
             return 1
         for i, h in enumerate(hits, 1):
-            _print_hit(i, h, args.code, args.explain, args.lines)
+            _print_hit(i, h, args.code, args.explain, args.lines,
+                       store if args.graph else None)
             if i != len(hits):
                 console.print()
+    finally:
+        store.close()
+    return 0
+
+
+def _cmd_calls(args: argparse.Namespace) -> int:
+    opened = _open_index(args.index)
+    if opened is None:
+        return 1
+    _, store = opened
+    try:
+        matches = store.symbols_named([args.symbol])
+        if not matches:
+            err.print(f"No symbol named [bold]{args.symbol}[/]. Try `locus search {args.symbol}`.")
+            return 1
+        for i, s in enumerate(matches):
+            if i:
+                console.print()
+            console.print(f"[bold]{s.qualname}[/] [dim]{s.kind}[/]  [cyan]{s.path}:{s.start_line}[/]",
+                          highlight=False)
+            callers = store.callers(s.id)
+            callees, external = store.callees(s.id)
+            console.print(f"  [blue]called by ({len(callers)}):[/]")
+            for c in callers:
+                console.print(f"    {_ref(c)}", highlight=False)
+            console.print(f"  [blue]calls ({len(callees)}):[/]")
+            for c in callees:
+                console.print(f"    {_ref(c)}", highlight=False)
+            if external and args.all:
+                console.print(f"  [blue]calls outside the index:[/] {', '.join(external)}",
+                              highlight=False)
+        if len(matches) > 1:
+            console.print(
+                f"\n[dim]{len(matches)} symbols share this name; edges are matched by name, "
+                "so they are approximate.[/]"
+            )
     finally:
         store.close()
     return 0
@@ -208,9 +280,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--path", help="Only files matching this prefix or glob, e.g. 'src/billing/'.")
     sp.add_argument("--no-tests", action="store_true", help="Exclude test files.")
     sp.add_argument("--explain", action="store_true", help="Show why each hit ranked.")
+    sp.add_argument("-g", "--graph", action="store_true", help="Show callers/callees of each hit.")
     sp.add_argument("--json", action="store_true", help="Machine-readable output.")
     sp.add_argument("--index", help="Directory to look for the index from (default: cwd).")
     sp.set_defaults(func=_cmd_search)
+
+    sp = sub.add_parser("calls", help="Show callers and callees of a symbol.")
+    sp.add_argument("symbol", help="Name or qualified name, e.g. charge or StripeGateway.charge")
+    sp.add_argument("--all", action="store_true", help="Also list calls to unindexed names.")
+    sp.add_argument("--index", help="Directory to look for the index from (default: cwd).")
+    sp.set_defaults(func=_cmd_calls)
 
     sp = sub.add_parser("status", help="Show what the nearest index contains.")
     sp.add_argument("path", nargs="?", default=None)

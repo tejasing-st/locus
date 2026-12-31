@@ -80,3 +80,17 @@ def test_find_index_walks_up(repo, store):
     sub = repo / "pkg" / "deep"
     sub.mkdir(parents=True)
     assert find_index(sub) == repo.resolve()
+
+
+def test_call_graph(store):
+    (sid,) = store.conn.execute(
+        "SELECT id FROM symbols WHERE qualname = 'DunningScheduler.reattempt_charge'"
+    ).fetchone()
+    resolved, external = store.callees(sid)
+    assert {s.qualname for s in resolved} == {
+        "StripeGateway.charge", "backoff_seconds", "mark_invoice_uncollectible",
+    }
+    assert "sleep" in external
+
+    (bid,) = store.conn.execute("SELECT id FROM symbols WHERE name = 'backoff_seconds'").fetchone()
+    assert [s.qualname for s in store.callers(bid)] == ["DunningScheduler.reattempt_charge"]

@@ -231,3 +231,36 @@ class Store:
         for sid, name in self.conn.execute("SELECT id, name FROM symbols"):
             out.setdefault(name.lower(), []).append(sid)
         return out
+
+    # --- call graph -------------------------------------------------------------
+    # Edges are stored by callee *name* and resolved at query time. This is
+    # approximate (no type inference: `x.charge()` links to every `charge`), but
+    # it survives incremental re-indexing without fix-ups and is right far more
+    # often than not in application code.
+    def callees(self, sid: int) -> tuple[list[StoredSymbol], list[str]]:
+        """(resolved symbols this one calls, names that resolve to nothing indexed)."""
+        names = [r[0] for r in self.conn.execute(
+            "SELECT callee_name FROM calls WHERE caller_id = ? ORDER BY callee_name", (sid,)
+        )]
+        if not names:
+            return [], []
+        marks = ",".join("?" * len(names))
+        rows = self.conn.execute(
+            f"SELECT {_SYMBOL_COLS} FROM symbols s JOIN files f ON f.id = s.file_id "
+            f"WHERE s.name IN ({marks}) AND s.id != ? ORDER BY s.name, f.path, s.start_line",
+            [*names, sid],
+        ).fetchall()
+        resolved = [StoredSymbol(*r) for r in rows]
+        found = {s.name for s in resolved}
+        return resolved, [n for n in names if n not in found]
+
+    def callers(self, sid: int) -> list[StoredSymbol]:
+        """Symbols that call something with this symbol's name."""
+        rows = self.conn.execute(
+            f"SELECT DISTINCT {_SYMBOL_COLS} FROM calls c "
+            f"JOIN symbols s ON s.id = c.caller_id JOIN files f ON f.id = s.file_id "
+            f"WHERE c.callee_name = (SELECT name FROM symbols WHERE id = ?) AND s.id != ? "
+            f"ORDER BY f.path, s.start_line",
+            (sid, sid),
+        ).fetchall()
+        return [StoredSymbol(*r) for r in rows]
