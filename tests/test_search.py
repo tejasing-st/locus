@@ -90,3 +90,22 @@ def test_real_model_finds_code_grep_cannot(tmp_path):
     index_repo(repo, store, emb)
     hits = search(store, emb, "where do we retry failed payments?", k=3)
     assert hits[0].symbol.qualname == "DunningScheduler.reattempt_charge"
+
+
+def test_filters_do_not_starve_keyword_retrieval(tmp_path, embedder):
+    """A narrow --path must still get keyword matches, even when hundreds of
+    stronger matches elsewhere would fill a global top-N."""
+    repo = tmp_path / "big"
+    repo.mkdir()
+    noisy = "".join(
+        f"def refund_charge_{i}():\n    '''Refund the charge; refund charge refund.'''\n\n"
+        for i in range(500)
+    )
+    (repo / "noisy.py").write_text(noisy)
+    (repo / "quiet.py").write_text("def settle():\n    '''Settle a refund once.'''\n")
+    store = Store(index_path(repo))
+    index_repo(repo, store, embedder)
+
+    hits = search(store, embedder, "refund", path_glob="quiet.py")
+    assert [h.symbol.qualname for h in hits] == ["settle"]
+    assert hits[0].lexical_rank == 0

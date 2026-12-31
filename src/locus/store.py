@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +13,8 @@ import numpy as np
 from .errors import LocusError
 from .parser import Symbol
 from .text import searchable_terms
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "1"
 INDEX_DIR = ".locus"
@@ -205,16 +209,30 @@ class Store:
         mat = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
         return ids, mat
 
-    def fts_search(self, match: str, limit: int) -> list[tuple[int, float]]:
-        """(symbol id, bm25) pairs, best first. Lower bm25 is better in SQLite."""
+    def fts_search(self, match: str, limit: int,
+                   only_ids: set[int] | None = None) -> list[tuple[int, float]]:
+        """(symbol id, bm25) pairs, best first. Lower bm25 is better in SQLite.
+
+        `only_ids` restricts the search in SQL, so filters (--path, --kind,
+        --no-tests) don't starve the result list the way post-filtering would.
+        """
         # Column weights: names matter most, then docstrings, then body text.
+        sql = (
+            "SELECT rowid, bm25(symbols_fts, 10.0, 4.0, 1.0) AS score FROM symbols_fts "
+            "WHERE symbols_fts MATCH ?"
+        )
+        params: list = [match]
+        if only_ids is not None:
+            sql += " AND rowid IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(sorted(only_ids)))
+        sql += " ORDER BY score LIMIT ?"
+        params.append(limit)
         try:
-            return self.conn.execute(
-                "SELECT rowid, bm25(symbols_fts, 10.0, 4.0, 1.0) AS score FROM symbols_fts "
-                "WHERE symbols_fts MATCH ? ORDER BY score LIMIT ?",
-                (match, limit),
-            ).fetchall()
-        except sqlite3.OperationalError:
+            return self.conn.execute(sql, params).fetchall()
+        except sqlite3.OperationalError as exc:
+            # Only reachable through an unexpected FTS syntax error; don't fail
+            # the search, but don't hide it either.
+            log.warning("keyword search failed for %r: %s", match, exc)
             return []
 
     def symbols_by_ids(self, ids: list[int]) -> dict[int, StoredSymbol]:

@@ -142,13 +142,9 @@ def search(
     lexical_rank: dict[int, int] = {}
     match = _fts_query(query)
     if match:
-        rows = store.fts_search(match, CANDIDATES * 2 if allowed is not None else CANDIDATES)
-        rank = 0
-        for sid, _ in rows:
-            if allowed is not None and sid not in allowed:
-                continue
+        rows = store.fts_search(match, CANDIDATES, only_ids=allowed)
+        for rank, (sid, _) in enumerate(rows):
             lexical_rank[sid] = rank
-            rank += 1
 
     # 3. Exact-name candidates, even if neither retriever surfaced them.
     bare, dotted = exact_targets(query)
