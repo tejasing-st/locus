@@ -202,6 +202,27 @@ Very large monorepos work, but the first index takes a while: expect about
 20–25 symbols per second on a laptop. If you need a faster first index, see
 [Models](#models).
 
+After the first download, locus never needs the network: indexing and search
+work offline.
+
+## Ranking quality
+
+[`eval/`](eval) holds 30 labelled queries over a pinned real codebase
+(`rich` 15.0.0). Each query is scored by where its first correct answer lands
+in the results:
+
+| Ranking | MRR@10 | Hit@1 | Hit@5 |
+| --- | --- | --- | --- |
+| **Hybrid (what locus ships)** | **0.848** | **0.767** | **0.933** |
+| Without exact-name boosting | 0.816 | 0.733 | 0.933 |
+| Embeddings only | 0.785 | 0.700 | 0.933 |
+| Keywords (BM25) only | 0.665 | 0.567 | 0.800 |
+
+MRR@10 is the average of 1/rank of the first correct result (1.0 means always
+first). Hit@k is the share of queries with a correct result in the top k. CI
+reruns this whenever ranking code changes and fails if a metric drops (see
+[Development](#development)).
+
 ## Models
 
 The default is `jinaai/jina-embeddings-v2-base-code`. It is the strongest free
@@ -223,6 +244,21 @@ the index.
 | --- | --- | --- |
 | `LOCUS_CACHE_DIR` | `~/.cache/locus` | Where models are downloaded (`$XDG_CACHE_HOME/locus` if set). |
 | `LOCUS_DEVICE` | auto | Set to `cpu` to turn off CoreML acceleration. |
+| `LOCUS_DEBUG` | unset | Set to `1` to show full tracebacks instead of one-line errors. |
+| `HTTPS_PROXY` | unset | Standard proxy setting, used for the one-time model download. |
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| `ERROR: Package 'locus-search' requires a different Python: 3.9.6 not in '>=3.10'` | Your `python3` is too old (common on macOS). Install Python 3.10+ (Homebrew, python.org or `uv python install`) and install with that interpreter, e.g. `pipx install --python python3.12 git+https://github.com/tejasing-st/locus.git`. |
+| `locus: command not found` after installing | pipx puts commands in `~/.local/bin`. Run `pipx ensurepath` and open a new terminal. |
+| `Could not download the embedding model ...` | The first `locus index` downloads the model from Hugging Face. Check your connection or set `HTTPS_PROXY`. Behind a firewall, copy `~/.cache/locus/models` from a machine that has it. |
+| `Unknown embedding model '...'` | `--model` must be one of [fastembed's text models](https://qdrant.github.io/fastembed/examples/Supported_Models/). |
+| `No locus index found at or above ...` | Run `locus index` in the repository first, or pass `--index /path/to/repo`. |
+| `The index at ... is unreadable` | The index file is damaged (for example, the disk filled up mid-write). Run `locus index --rebuild`. |
+| Results feel stale | Run `locus index`. It only re-processes files that changed. |
+| Something else fails | Re-run with `LOCUS_DEBUG=1` and [open an issue](https://github.com/tejasing-st/locus/issues) with the output. |
 
 ## Limitations
 
@@ -245,7 +281,22 @@ pip install -e '.[dev]'
 
 pytest                          # fast: uses an offline hashing embedder, no download
 LOCUS_MODEL_TESTS=1 pytest      # also runs end-to-end tests with the real model
+python eval/run.py -v           # ranking quality on 30 labelled queries (downloads rich 15.0.0 once)
 ```
+
+If you change ranking, parsing or embedding, run `python eval/run.py -v`. When a
+change is meant to move the numbers, commit the new `eval/baseline.json` from
+`python eval/run.py --update-baseline` and say why in the commit message. To
+add a query, label it from what the code actually does, not from what locus
+currently returns.
+
+CI runs four jobs:
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `CI` | every push and PR | Tests on Linux and macOS with Python 3.10 and 3.13, plus a run against the minimum supported versions in `constraints-min.txt` |
+| `Ranking quality` | changes to `src/`, `eval/` or dependencies; weekly | Real-model tests and the eval, which fails if any metric drops more than one query's worth below the baseline |
+| `Latest dependencies` | weekly | The same checks against the newest releases, ignoring the version caps in `pyproject.toml`, so a breaking upstream release is caught before a cap is raised |
 
 The project layout follows the pipeline:
 
@@ -258,7 +309,9 @@ src/locus/
   search.py    hybrid retrieval, rank fusion, exact-name boosting
   text.py      identifier splitting and query term extraction
   cli.py       the `locus` command
+  errors.py    LocusError: failures with a user-facing explanation
 tests/fixtures/payments_app/   a tiny repo where grep can't find "retry failed payments"
+eval/          labelled queries, baseline metrics and the eval runner
 ```
 
 `tests/fixtures/payments_app` is a quick playground:
@@ -273,7 +326,7 @@ locus index && locus search "where do we retry failed payments?" --explain
 - More languages (TypeScript, Go, Java) through additional tree-sitter grammars
 - `locus index --watch`, or re-indexing from a git hook
 - A persistent query server to remove model load time from each search
-- A small labeled query set to measure ranking changes
+- A bigger, multi-repo eval set
 
 ## License
 
