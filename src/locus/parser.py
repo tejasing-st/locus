@@ -8,6 +8,8 @@ build an approximate call graph).
 from __future__ import annotations
 
 import ast
+import inspect
+import textwrap
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -63,9 +65,12 @@ def _docstring(body: Node | None) -> str:
 
 
 def _clean_doc(doc: str) -> str:
-    import inspect
-
     return inspect.cleandoc(doc)
+
+
+def _source(node: Node) -> str:
+    """Node text, dedented. Tree-sitter text starts mid-line for nested defs."""
+    return textwrap.dedent(" " * node.start_point[1] + _text(node))
 
 
 def _signature(node: Node) -> str:
@@ -149,7 +154,7 @@ def extract_symbols(source: bytes | str, path: str) -> list[Symbol]:
                     end_line=outer.end_point[0] + 1,
                     signature=_signature(target),
                     docstring=_docstring(body),
-                    code=_text(outer),
+                    code=_source(outer),
                     calls=[] if is_class else _collect_calls(body),
                 )
             )

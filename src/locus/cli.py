@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import time
@@ -10,11 +11,13 @@ from pathlib import Path
 
 from rich.console import Console
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
+from rich.syntax import Syntax
 
 from . import __version__
 from .embed import DEFAULT_MODEL, get_embedder
 from .indexer import index_repo
 from .parser import extract_symbols
+from .search import Hit, search
 from .store import Store, find_index, index_path
 
 console = Console()
@@ -82,6 +85,75 @@ def _cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def _hit_json(rank: int, h: Hit, root: Path) -> dict:
+    s = h.symbol
+    return {
+        "rank": rank, "name": s.name, "qualname": s.qualname, "kind": s.kind,
+        "path": s.path, "abspath": str(root / s.path),
+        "start_line": s.start_line, "end_line": s.end_line,
+        "signature": s.signature, "docstring": s.docstring,
+        "score": round(h.score, 6), "similarity": round(h.similarity, 4),
+        "reasons": h.reasons,
+    }
+
+
+def _print_hit(rank: int, h: Hit, show_code: bool, explain: bool, code_lines: int) -> None:
+    s = h.symbol
+    console.print(
+        f"[bold yellow]{rank:>2}.[/] [bold]{s.qualname}[/] [dim]{s.kind}[/]  "
+        f"[cyan]{s.path}:{s.start_line}[/]",
+        highlight=False,
+    )
+    if s.docstring:
+        console.print(f"    [green]{s.docstring.splitlines()[0]}[/]", highlight=False)
+    if show_code:
+        lines = s.code.splitlines()
+        snippet = "\n".join(lines[:code_lines])
+        console.print(Syntax(snippet, "python", line_numbers=True, start_line=s.start_line,
+                             theme="ansi_dark", word_wrap=False, padding=(0, 4)))
+        if len(lines) > code_lines:
+            console.print(f"    [dim]... {len(lines) - code_lines} more lines[/]")
+    else:
+        console.print(f"    [dim]{s.signature}[/]", highlight=False)
+    if explain:
+        console.print(
+            f"    [magenta]score={h.score:.4f} cos={h.similarity:.3f} "
+            f"({', '.join(h.reasons) or 'no signal'})[/]",
+            highlight=False,
+        )
+
+
+def _cmd_search(args: argparse.Namespace) -> int:
+    opened = _open_index(args.index)
+    if opened is None:
+        return 1
+    root, store = opened
+    try:
+        if store.counts()["symbols"] == 0:
+            err.print("[yellow]The index is empty. Run `locus index`.[/]")
+            return 1
+        embedder = get_embedder(store.get_meta("model") or DEFAULT_MODEL)
+        query = " ".join(args.query)
+        hits = search(
+            store, embedder, query, k=args.limit,
+            kinds=set(args.kind) if args.kind else None,
+            path_glob=args.path, include_tests=not args.no_tests,
+        )
+        if args.json:
+            print(json.dumps([_hit_json(i, h, root) for i, h in enumerate(hits, 1)], indent=2))
+            return 0
+        if not hits:
+            err.print("No matches.")
+            return 1
+        for i, h in enumerate(hits, 1):
+            _print_hit(i, h, args.code, args.explain, args.lines)
+            if i != len(hits):
+                console.print()
+    finally:
+        store.close()
+    return 0
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     opened = _open_index(args.path)
     if opened is None:
@@ -125,6 +197,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--model", help=f"Embedding model (default: {DEFAULT_MODEL}, or the index's).")
     sp.add_argument("--rebuild", action="store_true", help="Discard the index and start over.")
     sp.set_defaults(func=_cmd_index)
+
+    sp = sub.add_parser("search", help="Search the index with natural language or identifiers.")
+    sp.add_argument("query", nargs="+", help='e.g. "where do we retry failed payments?"')
+    sp.add_argument("-n", "--limit", type=int, default=10, help="Number of results (default 10).")
+    sp.add_argument("-c", "--code", action="store_true", help="Show source for each hit.")
+    sp.add_argument("--lines", type=int, default=15, help="Max source lines with --code.")
+    sp.add_argument("--kind", action="append", choices=["function", "method", "class"],
+                    help="Only this kind (repeatable).")
+    sp.add_argument("--path", help="Only files matching this prefix or glob, e.g. 'src/billing/'.")
+    sp.add_argument("--no-tests", action="store_true", help="Exclude test files.")
+    sp.add_argument("--explain", action="store_true", help="Show why each hit ranked.")
+    sp.add_argument("--json", action="store_true", help="Machine-readable output.")
+    sp.add_argument("--index", help="Directory to look for the index from (default: cwd).")
+    sp.set_defaults(func=_cmd_search)
 
     sp = sub.add_parser("status", help="Show what the nearest index contains.")
     sp.add_argument("path", nargs="?", default=None)

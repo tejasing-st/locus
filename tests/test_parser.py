@@ -24,6 +24,7 @@ def test_docstrings_and_signatures():
     assert m.docstring.startswith("Try charging the invoice again")
     assert m.signature == "def reattempt_charge(self, invoice, attempt: int = 1)"
     assert syms["mark_invoice_uncollectible"].docstring == ""
+    assert m.code.splitlines()[1].startswith('    """Try charging')  # dedented
     assert syms["backoff_seconds"].signature == "def backoff_seconds(attempt: int) -> float"
 
 
