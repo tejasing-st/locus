@@ -67,6 +67,12 @@ def exact_targets(query: str) -> tuple[set[str], set[str]]:
     return names, dotted
 
 
+def _qual_matches(qualname: str, dotted: str) -> bool:
+    """`Console.print` matches `Console.print` and `rich.Console.print`, not `MyConsole.print`."""
+    q = qualname.lower()
+    return q == dotted or q.endswith("." + dotted)
+
+
 def _fts_query(query: str) -> str | None:
     terms = query_terms(query)
     if not terms:
@@ -173,9 +179,7 @@ def search(
         if sid in lexical_rank:
             score += 1.0 / (RRF_K + lexical_rank[sid] + 1)
             reasons.append(f"keyword #{lexical_rank[sid] + 1}")
-        if sid in exact or (
-            sid in dotted_ids and sym.qualname.lower().endswith(dotted_ids[sid])
-        ):
+        if sid in exact or (sid in dotted_ids and _qual_matches(sym.qualname, dotted_ids[sid])):
             score += EXACT_BOOST
             reasons.append("exact name")
         hits.append(Hit(sym, score, sims.get(sid, 0.0), vector_rank.get(sid),

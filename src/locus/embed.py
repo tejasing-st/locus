@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
-from typing import Iterable, Protocol
+from typing import Protocol
 
 import numpy as np
 
@@ -58,8 +58,12 @@ def model_cache_dir() -> Path:
     return Path(base) / "models"
 
 
-def _providers() -> list[str] | None:
-    """Prefer Apple's CoreML when available (~2.4x faster, identical vectors)."""
+def _accelerated_providers() -> list[str] | None:
+    """Apple's CoreML provider, if present and not disabled with LOCUS_DEVICE=cpu.
+
+    Same vectors as CPU and ~2.4x faster to embed, but it takes ~4s to load, so
+    it is only worth it for bulk indexing, never for a single query.
+    """
     if os.environ.get("LOCUS_DEVICE", "").lower() == "cpu":
         return None
     try:
@@ -72,13 +76,17 @@ def _providers() -> list[str] | None:
     return None
 
 
+# Below this many texts the accelerator's load time costs more than it saves.
+ACCELERATE_MIN_TEXTS = 64
+
+
 class FastEmbedEmbedder:
     def __init__(self, model: str = DEFAULT_MODEL, batch_size: int = 16):
         self.name = model
         self.batch_size = batch_size
         self._model = None
 
-    def _load(self):
+    def _load(self, accelerate: bool = False):
         if self._model is None:
             os.environ.setdefault("HF_HUB_VERBOSITY", "error")
             from fastembed import TextEmbedding
@@ -91,7 +99,7 @@ class FastEmbedEmbedder:
                 pass
 
             kwargs = {"model_name": self.name, "cache_dir": str(model_cache_dir())}
-            providers = _providers()
+            providers = _accelerated_providers() if accelerate else None
             if providers:
                 try:
                     self._model = TextEmbedding(**kwargs, providers=providers)
@@ -104,10 +112,11 @@ class FastEmbedEmbedder:
     def embed_documents(self, texts: list[str]) -> np.ndarray:
         if not texts:
             return np.zeros((0, 0), dtype=np.float32)
+        model = self._load(accelerate=len(texts) >= ACCELERATE_MIN_TEXTS)
         # Embed shortest-first so each batch pads to a similar length, then
         # restore the caller's order.
         order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
-        vecs = list(self._load().embed([texts[i] for i in order], batch_size=self.batch_size))
+        vecs = list(model.embed([texts[i] for i in order], batch_size=self.batch_size))
         out = np.empty((len(texts), len(vecs[0])), dtype=np.float32)
         for dst, vec in zip(order, vecs):
             out[dst] = vec
@@ -149,8 +158,3 @@ def get_embedder(model: str) -> Embedder:
     if model == HASH_MODEL:
         return HashingEmbedder()
     return FastEmbedEmbedder(model)
-
-
-def batched(items: list, size: int) -> Iterable[list]:
-    for i in range(0, len(items), size):
-        yield items[i : i + size]

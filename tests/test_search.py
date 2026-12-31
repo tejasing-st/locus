@@ -28,6 +28,14 @@ def test_exact_targets():
     assert exact_targets("what does `charge` do") == ({"charge"}, set())
 
 
+def test_qual_matches_respects_dot_boundary():
+    from locus.search import _qual_matches
+
+    assert _qual_matches("Console.print", "console.print")
+    assert _qual_matches("Outer.Console.print", "console.print")
+    assert not _qual_matches("MyConsole.print", "console.print")
+
+
 def test_exact_name_wins(store, embedder):
     hits = search(store, embedder, "mark_invoice_uncollectible")
     assert hits[0].symbol.qualname == "mark_invoice_uncollectible"
